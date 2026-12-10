@@ -30,26 +30,23 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
       count: ${{ steps.m.outputs.count }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            ocr
-          sparse-checkout-cone-mode: true
       - id: m
         env:
           FORCE: ${{ github.event.inputs.force }}
           ONLY: ${{ github.event.inputs.only }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh api "repos/${{ github.repository }}/git/trees/${{ github.sha }}?recursive=1" --jq '.tree[].path' > /tmp/files.txt
           python3 - <<'PY'
-          import json, os, subprocess, pathlib
-          pdfs = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "HEAD"], text=True).split("\n")
+          import json, os
+          files = set(open("/tmp/files.txt", encoding="utf-8").read().split("\n"))
+          pdfs = sorted(f for f in files if f.endswith(".pdf"))
           pdfs = [p for p in pdfs if p.endswith(".pdf") and "Written-Syllabus" not in p]
           only, force = os.environ.get("ONLY", "").strip(), os.environ.get("FORCE") == "true"
           if only:
               todo = [p for p in pdfs if p == only]
           else:
-              todo = [p for p in pdfs if force or not pathlib.Path("ocr", p[:-4] + ".txt").exists()]
+              todo = [p for p in pdfs if force or "ocr/" + p[:-4] + ".txt" not in files]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write("matrix=" + json.dumps({"pdf": todo or ["none"]}) + "\n")
               f.write(f"count={len(todo)}\n")
